@@ -1,25 +1,43 @@
-# Gaffelradar
+# Gaffelradar 2.0
 
 Mobilen på gaffeln blir en AI-kamera, och truckdatorn visar en radar.
 
-- **Kameran (mobilen)** kör objektigenkänning direkt i webbläsaren (TensorFlow.js, COCO-SSD) med 15–30 bilder per sekund. Den uppskattar avståndet till människor och föremål utifrån hur stora de är i bild.
-- **Videon** går direkt från mobilen till skärmen via WebRTC. Rutorna skickas med i en egen datakanal.
-- **Skärmen (truckdatorn)** visar livebilden med röda rutor för människor och blå för föremål. Bredvid finns en radar sedd uppifrån med zoner (rött < 3 m, gult < 6 m) och ett larmljud.
+## Vad den gör
+
+- **Egen lager-AI.** YOLOE-26 är lärd på exempel från Dogmans lager och känner igen människor, truckar (skjutstativ, ledstaplare, plocktruck), pallar, pallstaplar och lastade/plastade pallar. Den körs helt i mobilens webbläsare (ONNX Runtime Web, WebGPU med processor som reserv).
+- **Avstånd mot golvet.** Gyrot ger kamerans lutning, och tillsammans med kamerahöjden räknas avståndet ut till punkten där ett objekt möter golvet. Det vägs ihop med storleken för människor och pallar.
+- **Kollisionsvarning.** Objekten spåras mellan bilderna med fart och riktning. Varningarna visar kollisionstid och varifrån något kommer (*"Truck från höger"*).
+- **Pallassistent.** Visar sidled och höjd i cm och *"RAKT IN ✓"*, räknat från EUR-pallens bredd.
+- **Platsläsare.** Läser streckkoder på balkar (`H.50.5A`) och SSCC-pall-ID i en egen tråd (zxing-wasm).
+- **Skärmen.** Kamera i fullskärm med golvlinjer som en backkamera, radar i fullskärm eller delad vy. Röstvarningar och en nära-ögat-logg.
+
+## Tangenter på truckdatorn
+
+| Tangent | Funktion |
+|---|---|
+| `1` `2` `3` | Kamera · radar · delad vy |
+| `+` `−` `0` / mushjul | Zoom (mobilens kamera om den tillåter, annars digital) |
+| `F` | Helskärm |
+| `M` / `V` | Ljud / röst |
+| `K` | Kalibrera (person 3 m framför kameran) |
+| `P` | Spara gaffelmitt framför en pall |
+| `R` | Radarns räckvidd |
+| `L` | Logg |
 
 ## Användning
 
-1. Öppna sidan på datorn. En QR-kod och en kod på fyra tecken visas.
-2. Scanna QR-koden med mobilen och tryck **Starta kameran**.
-3. **Kalibrera**: ställ en person 3 m framför kameran och tryck Kalibrera, på mobilen eller på skärmen.
+1. Öppna sidan på truckdatorn och scanna QR-koden med mobilen.
+2. Tryck **Starta kameran** och tillåt kamera och rörelse.
+3. Kalibrera med en person 3 m rakt fram. Det ställer in brännvidd och kamerahöjd.
 
 ## Teknik
 
-Statisk sida utan byggsteg (`index.html`, `style.css`, `app.js`). Kopplingen sköts av PeerJS (signalering och TURN-relä) och modellen laddas från CDN. Inga bilder sparas eller skickas till någon server.
+Statisk sida utan byggsteg. `js/detector.js` innehåller modellen, golvgeometrin, spårningen och larmen. `js/render.js` ritar overlayn, `js/cam.js` sköter mobilen och `js/screen.js` truckdatorn. Modellerna i `models/` är exporterade till ONNX fp16 i två format (16:9 liggande och stående). Video går via WebRTC (PeerJS). Inga bilder sparas eller skickas till någon server.
 
 ## Begränsningar
 
-- Avstånden är uppskattningar från en enda kamera. För människor blir felet ungefär ±20–30 % efter kalibrering.
-- Modellen känner igen människor och ungefär 80 vardagssaker, men inte pallar eller kartonger.
+- AI:n är lärd från 17 foton. Med film från gaffelhöjd kan en egen modell tränas och bli både snabbare och träffsäkrare.
+- Avstånden är uppskattningar. Golvavståndet förutsätter plant golv och känd kamerahöjd.
 - Det här är en demo och inget certifierat säkerhetssystem.
 
 Byggd av Melker Stjärnqvist.

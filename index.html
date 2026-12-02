@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#06080b">
+<meta name="theme-color" content="#05080b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="description" content="Gaffelradar – mobilen på gaffeln blir en AI-kamera som ser människor och föremål, live på truckens skärm.">
+<meta name="description" content="Gaffelradar – mobilen på gaffeln blir en AI-kamera som ser människor, truckar och pallar, live på truckens skärm.">
 <title>Gaffelradar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,27 +16,44 @@
 <body data-mode="boot">
 
 <!-- Skärmläge: truckdatorn -->
-<section id="screen" class="screen" hidden>
+<section id="screen" class="screen" data-view="split" hidden>
   <header class="top">
     <div class="brand">
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 26a13 13 0 0 1 26 0" fill="none" stroke="#ffc928" stroke-width="2.5"/><path d="M9 26a7 7 0 0 1 14 0" fill="none" stroke="#ffc928" stroke-width="2.5" opacity=".6"/><path d="M16 26 24 13" stroke="#ff3b30" stroke-width="2.5" stroke-linecap="round"/><circle cx="21" cy="17" r="2.2" fill="#ff3b30"/></svg>
       <b>Gaffelradar</b>
     </div>
+    <div class="seg" role="group" aria-label="Vy">
+      <button id="vCam" class="btn" type="button" aria-pressed="false">Kamera <kbd>1</kbd></button>
+      <button id="vRadar" class="btn" type="button" aria-pressed="false">Radar <kbd>2</kbd></button>
+      <button id="vSplit" class="btn" type="button" aria-pressed="true">Delad <kbd>3</kbd></button>
+    </div>
     <div class="pills">
       <span class="pill" id="sConn"><i class="dot"></i><span>Väntar på kameran</span></span>
       <span class="pill" id="sFps">AI – fps</span>
       <span class="pill" id="sLag">Länk – ms</span>
+      <span class="pill" id="sZoom">Zoom 1,0×</span>
     </div>
     <div class="topbtns">
       <button id="sSound" class="btn" type="button" aria-pressed="false">Ljud av</button>
-      <button id="sCal" class="btn" type="button" disabled>Kalibrera</button>
+      <button id="sVoice" class="btn" type="button" aria-pressed="false">Röst av</button>
+      <button id="sCal" class="btn" type="button">Kalibrera</button>
+      <button id="sPal" class="btn" type="button" title="Stå rakt framför en pall och tryck">Pallmitt</button>
+      <button id="sLog" class="btn" type="button">Logg</button>
+      <button id="sHelp" class="btn" type="button" aria-label="Tangenter">?</button>
       <button id="sFull" class="btn" type="button">Helskärm</button>
     </div>
   </header>
   <main class="stage">
     <div class="view" id="view">
-      <video id="sVid" autoplay playsinline muted></video>
+      <div class="vidwrap"><video id="sVid" autoplay playsinline muted></video></div>
       <canvas id="sBox"></canvas>
+      <div class="hud">
+        <b id="sStatus" class="status clear">Ingen kamera</b>
+        <span class="hudsub">Plats <b id="sLastLoc">–</b></span>
+      </div>
+      <canvas id="sMini" class="mini"></canvas>
+      <div class="zoomctl"><button id="zOut" class="btn" type="button" aria-label="Zooma ut">−</button><button id="zIn" class="btn" type="button" aria-label="Zooma in">+</button></div>
+      <div id="sLoc" class="loc" hidden></div>
       <div id="sAlert" class="alert" hidden><b id="sAlertT">STOPP</b><span id="sAlertS"></span></div>
       <div id="pair" class="pair">
         <div class="qr" id="qr" aria-label="QR-kod till kameraläget"></div>
@@ -53,10 +70,28 @@
     <aside class="side">
       <div class="near" id="near"><span class="lbl">Närmaste människa</span><b id="sNear">–</b></div>
       <div class="radarbox"><canvas id="sRadar"></canvas></div>
-      <ul class="legend"><li><i class="lp"></i>Människa</li><li><i class="lt"></i>Föremål</li><li class="mute">Avstånd är uppskattningar</li></ul>
+      <ul class="legend"><li><i style="background:#ff3b30"></i>Människa</li><li><i style="background:#ff9f0a"></i>Truck</li><li><i style="background:#2fe0c8"></i>Pall</li><li><i style="background:#2f8cff"></i>Gods</li></ul>
       <ol id="sList" class="list"></ol>
     </aside>
   </main>
+  <div id="sLogBox" class="sheet" hidden>
+    <div class="sheethead"><h2>Nära-ögat-logg</h2><button id="sLogClear" class="btn" type="button">Rensa</button><button id="sLogClose" class="btn" type="button">Stäng</button></div>
+    <p class="mute small">Sparas bara på den här datorn. Inga bilder sparas.</p>
+    <ol id="sLogList" class="loglist"></ol>
+  </div>
+  <div id="sHelpBox" class="sheet" hidden>
+    <div class="sheethead"><h2>Tangenter</h2><button id="sHelpClose" class="btn" type="button">Stäng</button></div>
+    <dl class="keys">
+      <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Kamera i fullskärm · radar i fullskärm · delad vy</dd>
+      <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zooma in · ut · återställ (även mushjulet)</dd>
+      <dt><kbd>F</kbd></dt><dd>Helskärm</dd>
+      <dt><kbd>M</kbd> <kbd>V</kbd></dt><dd>Ljud på/av · röst på/av</dd>
+      <dt><kbd>K</kbd></dt><dd>Kalibrera (person 3 m framför kameran)</dd>
+      <dt><kbd>P</kbd></dt><dd>Spara gaffelmitt (stå rakt framför en pall)</dd>
+      <dt><kbd>R</kbd></dt><dd>Radarns räckvidd 10 / 15 / 25 m</dd>
+      <dt><kbd>L</kbd></dt><dd>Nära-ögat-logg</dd>
+    </dl>
+  </div>
 </section>
 
 <!-- Kameraläge: mobilen på gaffeln -->
@@ -66,22 +101,37 @@
   <div class="ctop">
     <span class="pill" id="cConn"><i class="dot"></i><span>Inte kopplad</span></span>
     <span class="pill" id="cFps">AI – fps</span>
+    <span class="pill" id="cGeo">–</span>
   </div>
+  <div id="cCodeChip" class="codechip" hidden></div>
   <div class="cbar">
     <div class="cmsg"><b id="cMsg">Fritt fram</b><span id="cSub">Startar…</span></div>
     <div class="cbtns">
       <button id="cCal" class="btn" type="button">Kalibrera</button>
       <button id="cSound" class="btn" type="button" aria-pressed="true">Ljud på</button>
-      <button id="cFlip" class="btn" type="button">Vänd kamera</button>
+      <button id="cSet" class="btn" type="button">Inställningar</button>
+      <button id="cFlip" class="btn" type="button">Vänd</button>
     </div>
   </div>
   <div id="cStart" class="cstart">
     <p class="kick">Kameraläge · kod <b id="cCode"></b></p>
     <h1>Gaffelradar</h1>
-    <p>Mobilen blir kameran på gaffeln. Den letar efter människor och föremål och skickar bilden live till skärmen.</p>
+    <p>Mobilen blir kameran på gaffeln. AI:n letar efter människor, truckar och pallar och skickar bilden live till skärmen.</p>
     <button id="cGo" class="go" type="button">Starta kameran</button>
-    <p class="mute" id="cState">AI-modellen laddas…</p>
-    <p class="mute small">Allt räknas ut i telefonen. Videon går direkt till skärmen och sparas ingenstans.</p>
+    <div id="cProg" class="prog" hidden><i></i></div>
+    <p class="mute" id="cState">Laddar AI-modellen…</p>
+    <p class="mute small">Tillåt kamera och rörelse när mobilen frågar – rörelsesensorn används för att mäta avstånd mot golvet. Allt räknas ut i telefonen, inget sparas.</p>
+  </div>
+  <div id="cSheet" class="sheet" hidden>
+    <div class="sheethead"><h2>Inställningar</h2><button id="cSheetClose" class="btn" type="button">Klar</button></div>
+    <label class="row"><span>Kamerans höjd över golvet <b id="shHv"></b></span><input id="shH" type="range" min="0.2" max="3" step="0.05"></label>
+    <label class="row"><span>Bredd på körfältet <b id="shCv"></b></span><input id="shC" type="range" min="1" max="3" step="0.1"></label>
+    <p class="mute small">Lutning: <b id="shP">–</b> · <span id="shF"></span></p>
+    <div class="rowbtns">
+      <button id="cPalZero" class="btn" type="button">Spara gaffelmitt mot pall</button>
+      <button id="cCalReset" class="btn" type="button">Återställ kalibrering</button>
+    </div>
+    <p class="mute small">Bäst resultat: kalibrera med en person 3 m rakt fram. Det ställer in brännvidd och kamerahöjd automatiskt.</p>
   </div>
 </section>
 
@@ -101,6 +151,11 @@
 <div id="cal" class="calbox" hidden><p id="calT"></p><b id="calN"></b></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="app.js"></script>
+<script src="js/common.js"></script>
+<script src="js/detector.js"></script>
+<script src="js/render.js"></script>
+<script src="js/cam.js"></script>
+<script src="js/screen.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>
