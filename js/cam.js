@@ -13,7 +13,9 @@ const C = window.GR._C = {
   stopAt: -1e9, warnAt: -1e9, stopInfo: null, warnInfo: null, beepAt: 0, lastZ: 'clear',
   frames: 0, fpsAt: 0, fps: 0, calib: null, lastFrame: null, lastRun: 0, ai: store.get('ai', 'fast'),
   pongAt: 0, hbT: 0, iceT: 0, tuneT: 0, calmT: 0,
-  bc: { worker: null, busy: false, at: 0, id: 0, last: '', lastAt: 0, cv: null }
+  bc: { worker: null, busy: false, at: 0, id: 0, last: '', lastAt: 0, cv: null },
+  demo: false, demoUrl: '', demoCv: null, demoRaf: 0, peerP: null,
+  mask: GR.Mask.dec(store.get('mask', '')), maskEdit: false, lastM: null, maskSentAt: 0
 };
 
 function cState(t, err) { const el = $('cState'); el.textContent = t; el.classList.toggle('err', !!err); }
@@ -28,7 +30,7 @@ function startCam(code) {
   cState('Laddar AI-modellen…'); prog(0);
   C.detP = C.det.init(p => prog(p)).then(ep => { prog(null); cState('AI redo (' + (ep === 'webgpu' ? 'grafikkort' : 'processor') + ').'); return ep; });
   C.detP.catch(e => { prog(null); cState('Kunde inte starta AI-modellen – kolla nätet och ladda om sidan.', true); console.error(e); });
-  const peerP = load(LIB.peer, () => window.Peer); peerP.catch(() => {});
+  const peerP = C.peerP = load(LIB.peer, () => window.Peer); peerP.catch(() => {});
   syncSheet();
 
   $('cGo').addEventListener('click', async () => {
@@ -38,19 +40,18 @@ function startCam(code) {
     let st;
     try { st = await getCam(C.facing); }
     catch (e) { $('cGo').disabled = false; cState(camErr(e), true); return; }
+    stopDemo();
     setStream(st);
     try { await $('cVid').play(); } catch (e) {}
     await waitVideo($('cVid'));
     await oriP;
-    cState('Väntar på AI-modellen…');
-    try { await C.detP; } catch (e) { $('cGo').disabled = false; cState('AI-modellen startade inte – ladda om sidan.', true); return; }
-    $('cStart').hidden = true; $('cGo').disabled = false;
-    wake();
-    if (!C.run) { C.run = true; C.fpsAt = performance.now(); requestAnimationFrame(loop); }
-    startBarcodes();
-    try { await peerP; } catch (e) { pill($('cConn'), 'err', 'Kopplingen laddades inte'); return; }
-    if (!C.peer) connectScreen(); else if (!swapTrack()) dial();
+    goLive();
   });
+  $('cFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) startDemo(f); });
+  $('cMaskBtn').addEventListener('click', () => { $('cSheet').hidden = true; maskMode(true); });
+  $('cMaskDone').addEventListener('click', () => maskMode(false));
+  $('cMaskClear').addEventListener('click', () => { C.mask = GR.Mask.empty(); saveMask(); });
+  maskPad();
 
   $('cSound').addEventListener('click', () => { Snd.unlock(); C.sound = !C.sound; $('cSound').setAttribute('aria-pressed', String(C.sound)); $('cSound').textContent = C.sound ? 'Ljud på' : 'Ljud av'; });
   $('cCal').addEventListener('click', () => startCal());
@@ -61,6 +62,7 @@ function startCam(code) {
   $('cPalZero').addEventListener('click', () => zeroPallet());
   $('cCalReset').addEventListener('click', () => { C.fn = 0.78; store.set('fn', C.fn); C.cfg.forkX = 0; C.cfg.forkY = null; store.set('forkX', 0); store.set('forkY', null); toast('Kalibreringen är återställd'); syncSheet(); });
   $('cFlip').addEventListener('click', async () => {
+    if (C.demo) { $('cFile').click(); return; }
     const prev = C.facing, next = prev === 'environment' ? 'user' : 'environment';
     stopStream();
     try { setStream(await getCam(next)); C.facing = next; }
@@ -71,7 +73,7 @@ function startCam(code) {
   const calm = () => { const c = $('cam'); c.classList.remove('calm'); clearTimeout(C.calmT); C.calmT = setTimeout(() => c.classList.add('calm'), 6000); };
   $('cam').addEventListener('pointerdown', calm); calm();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !C.stream) return;
+    if (document.visibilityState !== 'visible' || !C.stream || C.demo) return;
     wake();
     const tr = C.stream.getVideoTracks()[0];
     if (!tr || tr.readyState === 'ended') { $('cGo').textContent = 'Starta igen'; cState('Kameran stängdes när du lämnade sidan.'); $('cStart').hidden = false; }
@@ -85,10 +87,93 @@ function syncSheet() {
   $('shF').textContent = 'Brännvidd ' + C.fn.toFixed(2).replace('.', ',') + (C.cfg.forkY != null ? ' · gaffelmitt kalibrerad' : '');
 }
 
+// Gemensamt för kamera och film: vänta in AI:n, starta loopen och koppla upp mot skärmen.
+async function goLive() {
+  cState('Väntar på AI-modellen…');
+  try { await C.detP; } catch (e) { $('cGo').disabled = false; cState('AI-modellen startade inte – ladda om sidan.', true); return; }
+  $('cStart').hidden = true; $('cGo').disabled = false;
+  wake();
+  if (!C.run) { C.run = true; C.fpsAt = performance.now(); requestAnimationFrame(loop); }
+  startBarcodes();
+  try { await C.peerP; } catch (e) { pill($('cConn'), 'err', 'Kopplingen laddades inte'); return; }
+  if (!C.peer) connectScreen(); else if (!swapTrack()) dial();
+}
+
+/* ---------- Demoläge: en film från mobilen körs genom hela AI-kedjan ---------- */
+async function startDemo(file) {
+  Snd.unlock();
+  const v = $('cVid');
+  cState('Laddar filmen…');
+  stopStream(); stopDemo();
+  v.srcObject = null;
+  C.demoUrl = URL.createObjectURL(file);
+  v.src = C.demoUrl; v.loop = true; v.muted = true; v.setAttribute('playsinline', '');
+  try { await v.play(); } catch (e) {}
+  await waitVideo(v);
+  if (!v.videoWidth) { cState('Filmen gick inte att spela upp här – prova en annan film.', true); return; }
+  C.demo = true; C.hasPitch = false; C.zoom = { z: 1, hw: false, min: 1, max: 4 };
+  $('cam').classList.add('demo');
+  $('cFlip').textContent = 'Byt film';
+  C.mask = GR.Mask.dec(store.get('maskDemo', '')); sendMask();
+  C.stream = demoStream(v);
+  if (!C.stream) { cState('Webbläsaren kan inte skicka filmen vidare – AI:n körs bara här i mobilen.', true); }
+  goLive();
+}
+// Filmen ritas på en canvas som blir en videoström (fungerar i Safari, Chrome och Firefox).
+function demoStream(v) {
+  const cv = C.demoCv = document.createElement('canvas');
+  const sc = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+  cv.width = Math.round(v.videoWidth * sc / 2) * 2; cv.height = Math.round(v.videoHeight * sc / 2) * 2;
+  cv.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(cv);
+  const g = cv.getContext('2d');
+  const draw = () => { if (!C.demo) return; if (v.readyState >= 2) g.drawImage(v, 0, 0, cv.width, cv.height); C.demoRaf = requestAnimationFrame(draw); };
+  draw();
+  try { if (cv.captureStream) return cv.captureStream(30); } catch (e) {}
+  try { if (v.captureStream) return v.captureStream(); } catch (e) {}
+  return null;
+}
+function stopDemo() {
+  if (!C.demo && !C.demoCv) return;
+  C.demo = false; cancelAnimationFrame(C.demoRaf);
+  if (C.demoCv) { C.demoCv.remove(); C.demoCv = null; }
+  const v = $('cVid'); v.removeAttribute('src'); v.loop = false; try { v.load(); } catch (e) {}
+  if (C.demoUrl) { URL.revokeObjectURL(C.demoUrl); C.demoUrl = ''; }
+  $('cam').classList.remove('demo');
+  $('cFlip').textContent = 'Vänd';
+  C.mask = GR.Mask.dec(store.get('mask', ''));
+}
+
+/* ---------- Mask: rita bort truckens egna delar som syns i bild ---------- */
+const maskKey = () => C.demo ? 'maskDemo' : 'mask';
+function saveMask() { store.set(maskKey(), GR.Mask.enc(C.mask)); sendMask(); }
+function sendMask() { C.maskSentAt = performance.now(); send({ k: 'mask', m: GR.Mask.enc(C.mask) }); }
+function maskMode(on) {
+  C.maskEdit = on; $('cam').classList.toggle('masking', on); $('cMaskBar').hidden = !on; $('cMaskPad').hidden = !on;
+  if (!on) { saveMask(); toast(GR.Mask.any(C.mask) ? 'Masken är sparad – AI:n struntar i de rutorna' : 'Ingen mask', 2500); }
+}
+function maskPad() {
+  const pad = $('cMaskPad'); let paint = 1, down = false;
+  const cell = e => {
+    const M = C.lastM; if (!M) return -1;
+    const r = pad.getBoundingClientRect(), nx = (e.clientX - r.left - M.ox) / M.dw, ny = (e.clientY - r.top - M.oy) / M.dh;
+    if (nx < 0 || ny < 0 || nx >= 1 || ny >= 1) return -1;
+    return Math.floor(ny * GR.Mask.N) * GR.Mask.N + Math.floor(nx * GR.Mask.N);
+  };
+  const brush = i => {
+    if (i < 0) return; const N = GR.Mask.N, r0 = Math.floor(i / N), c0 = i % N;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const r = r0 + dr, c = c0 + dc; if (r >= 0 && r < N && c >= 0 && c < N) C.mask[r * N + c] = paint; }
+  };
+  pad.addEventListener('pointerdown', e => { const i = cell(e); if (i < 0) return; down = true; paint = C.mask[i] ? 0 : 1; brush(i); try { pad.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
+  pad.addEventListener('pointermove', e => { if (down) { brush(cell(e)); e.preventDefault(); } });
+  const up = () => { down = false; };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+}
+
 /* ---------- Gyro: kamerans lutning ---------- */
 function startOrientation() {
   const onOri = e => {
-    if (e.beta == null) return;
+    if (e.beta == null || C.demo) return;
     const b = e.beta * Math.PI / 180, gm = (e.gamma || 0) * Math.PI / 180;
     const p = Math.asin(clamp(Math.cos(b) * Math.cos(gm), -1, 1));   // + = kameran pekar nedåt
     C.pitch = C.hasPitch ? C.pitch + (p - C.pitch) * 0.12 : p;
@@ -189,6 +274,7 @@ function openData() {
     pill($('cConn'), 'ok', 'Live till skärmen');
     send({ k: 'zoom', z: C.zoom.z, hw: C.zoom.hw, min: C.zoom.min, max: C.zoom.max });
     send({ k: 'ai', v: C.det.variant, ep: C.det.ep });
+    sendMask();
   });
   dc.on('data', msg => {
     if (!msg || typeof msg !== 'object') return;
@@ -204,6 +290,7 @@ function openData() {
   if (!C.hbT) C.hbT = setInterval(() => {
     // tyst datakanal i 6 s men videon lever → öppna bara datakanalen igen
     if (C.call && performance.now() - C.pongAt > 6000) { C.pongAt = performance.now(); openData(); }
+    else if (performance.now() - C.maskSentAt > 5000) sendMask();
   }, 2000);
 }
 // Begränsa videon: 720p, 24 bilder/s, ~1,6 Mbit/s – mindre lagg och stockning på wifi.
@@ -244,8 +331,9 @@ async function loop() {
 async function step(v) {
   const vw = v.videoWidth, vh = v.videoHeight, now = performance.now();
   const zd = C.zoom.hw ? 1 : C.zoom.z, sw = vw / zd, sh = vh / zd;
-  const raw = await C.det.detect(v, { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh });
-  if (C.hasPitch && now - C.oriAt > 3000) C.hasPitch = false;
+  let raw = await C.det.detect(v, { sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh });
+  if (GR.Mask.any(C.mask)) raw = raw.filter(o => GR.Mask.cover(C.mask, o.x / vw, o.y / vh, o.w / vw, o.h / vh) < 0.5);
+  if (C.demo || (C.hasPitch && now - C.oriAt > 3000)) C.hasPitch = false;
   const f = C.fn * Math.max(vw, vh) * (C.zoom.hw ? C.zoom.z : 1);
   const G = Geo.makeGeo({ f, vw, vh, h: C.h, pitch: C.pitch, hasPitch: C.hasPitch });
   const tracks = C.tracker.update(raw, G, now);
@@ -257,21 +345,21 @@ async function step(v) {
   const r4 = n => Math.round(n * 1e4) / 1e4, r2 = n => n == null ? null : Math.round(n * 100) / 100;
   const fr = {
     k: 'det', fps: Math.round(C.fps), ms: Math.round(C.det.ms), ep: C.det.ep,
-    cam: { fn: r4(C.fn), vw, vh, h: C.h, pitch: r4(C.pitch), has: C.hasPitch, zoom: C.zoom.z, hw: C.zoom.hw, corridor: C.cfg.corridor },
+    cam: { fn: r4(C.fn), vw, vh, h: C.h, pitch: r4(C.pitch), has: C.hasPitch, zoom: C.zoom.z, hw: C.zoom.hw, corridor: C.cfg.corridor, demo: C.demo },
     tr: tracks.map(t => ({ id: t.id, g: t.g, s: r2(t.s), b: [r4(t.box.x / vw), r4(t.box.y / vh), r4(t.box.w / vw), r4(t.box.h / vh)], d: r2(t.d), L: r2(t.L), vd: r2(t.vd), vL: r2(t.vL), ttc: r2(t.ttc), p: !!t.inPath })),
     al: { z: al.z, why: al.info && al.info.why, g: al.info && al.info.g, d: al.info ? r2(al.info.d) : null, ttc: al.info ? r2(al.info.ttc) : null, side: al.info && al.info.side, id: al.info && al.info.id },
     nearP: r2(an.nearP),
     pal: pal ? { id: pal.id, D: r2(pal.D), lat: r2(pal.lat), vert: pal.vert == null ? null : r2(pal.vert), ok: pal.ok, b: [r4(pal.b.x / vw), r4(pal.b.y / vh), r4(pal.b.w / vw), r4(pal.b.h / vh)] } : null
   };
   C.lastFrame = fr;
-  Render.drawScene($('cBox'), v, fr, { fit: 'cover', floor: true });
+  C.lastM = Render.drawScene($('cBox'), v, fr, { fit: 'cover', floor: true, mask: C.mask, maskEdit: C.maskEdit });
   hud(fr, now);
   send(fr);
   C.frames++;
   if (now - C.fpsAt >= 1000) {
     C.fps = C.frames * 1000 / (now - C.fpsAt); C.frames = 0; C.fpsAt = now;
     $('cFps').textContent = 'AI ' + Math.round(C.fps) + ' fps';
-    $('cGeo').textContent = (C.hasPitch ? Math.round(C.pitch * 180 / Math.PI) + '° · ' : '') + C.h.toFixed(1).replace('.', ',') + ' m' + (C.zoom.z !== 1 ? ' · ' + C.zoom.z.toFixed(1).replace('.', ',') + '×' : '');
+    $('cGeo').textContent = C.demo ? 'Film' + (C.zoom.z !== 1 ? ' · ' + C.zoom.z.toFixed(1).replace('.', ',') + '×' : '') : (C.hasPitch ? Math.round(C.pitch * 180 / Math.PI) + '° · ' : '') + C.h.toFixed(1).replace('.', ',') + ' m' + (C.zoom.z !== 1 ? ' · ' + C.zoom.z.toFixed(1).replace('.', ',') + '×' : '');
   }
 }
 

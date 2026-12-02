@@ -163,3 +163,17 @@ kbd{display:inline-block;min-width:1.5em;padding:0 5px;border-radius:5px;border:
 .calbox b{font:700 110px/1 "Barlow Condensed",sans-serif;color:var(--yel)}
 @media(max-height:500px){#cMsg{font-size:30px}.cbar{padding-top:14px}.cam .btn{min-height:40px}.cstart h1{font-size:30px}.cstart{gap:8px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* v4: demo och mask */
+.ghost{background:transparent;border-color:#33424e;color:#cfd8de;display:inline-flex;align-items:center;justify-content:center}
+.filebtn{min-height:48px;font-size:16px}
+.btn.yel{background:var(--yel);color:#111;border-color:var(--yel)}
+.demotag{display:none;position:absolute;left:12px;top:calc(62px + env(safe-area-inset-top));z-index:3;padding:4px 12px;border-radius:99px;background:#7a4cff;color:#fff;font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.12em}
+.cam.demo .demotag{display:block}
+.maskpad{position:absolute;inset:0;z-index:4;touch-action:none;cursor:crosshair}
+.maskbar{position:absolute;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:5;display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:14px;background:rgba(8,11,14,.9);border:1px solid #ffc92855}
+.maskbar p{margin:0;font-size:15px;line-height:1.35;color:#dfe6ea}
+.maskbar div{display:flex;gap:10px;justify-content:flex-end}
+.cam.masking .cbar,.cam.masking .ctop{display:none}
+.sdemo{display:none;align-self:center;line-height:1.5;margin-left:6px;padding:2px 9px;border-radius:99px;background:#7a4cff;color:#fff;font:700 13px "Barlow Condensed",sans-serif;letter-spacing:.1em}
+.screen.isdemo .sdemo{display:inline-block}

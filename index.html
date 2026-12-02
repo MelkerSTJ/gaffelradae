@@ -28,7 +28,7 @@
       <button id="vSplit" class="btn" type="button" aria-pressed="true">Delad <kbd>3</kbd></button>
     </div>
     <div class="pills">
-      <span class="pill" id="sConn"><i class="dot"></i><span>Väntar på kameran</span></span>
+      <span class="pill" id="sConn"><i class="dot"></i><span>Väntar på kameran</span></span><span class="sdemo" title="Bilden är en uppspelad film, inte live">DEMO · film</span>
       <span class="pill" id="sFps">– bilder/s</span>
       <button class="pill pillbtn" id="sAi" type="button" title="Byt AI-läge (A)">AI –</button>
       <span class="pill" id="sLag">Länk – ms</span>
@@ -107,6 +107,12 @@
     <span class="pill" id="cGeo">–</span>
   </div>
   <div id="cCodeChip" class="codechip" hidden></div>
+  <div class="demotag">DEMO · film</div>
+  <div id="cMaskPad" class="maskpad" hidden></div>
+  <div id="cMaskBar" class="maskbar" hidden>
+    <p><b>Måla över truckens egna delar</b> som syns i bild (kåpa, mast, slangar). AI:n struntar i de rutorna. Dra igen för att sudda.</p>
+    <div><button id="cMaskClear" class="btn" type="button">Rensa</button><button id="cMaskDone" class="btn yel" type="button">Klar ✓</button></div>
+  </div>
   <div class="cbar">
     <div class="cmsg"><b id="cMsg">Fritt fram</b><span id="cSub">Startar…</span></div>
     <div class="cbtns">
@@ -121,6 +127,8 @@
     <h1>Gaffelradar</h1>
     <p>Mobilen blir kameran på gaffeln. AI:n letar efter människor, truckar och pallar och skickar bilden live till skärmen.</p>
     <button id="cGo" class="go" type="button">Starta kameran</button>
+    <label class="btn ghost filebtn" for="cFile">▶ Demo: spela upp en film istället</label>
+    <input id="cFile" type="file" accept="video/*" hidden>
     <div id="cProg" class="prog" hidden><i></i></div>
     <p class="mute" id="cState">Laddar AI-modellen…</p>
     <p class="mute small">Tillåt kamera och rörelse när mobilen frågar – rörelsesensorn används för att mäta avstånd mot golvet. Allt räknas ut i telefonen, inget sparas.</p>
@@ -133,6 +141,7 @@
     <div class="rowbtns">
       <button id="cPalZero" class="btn" type="button">Spara gaffelmitt mot pall</button>
       <button id="cCalReset" class="btn" type="button">Återställ kalibrering</button>
+      <button id="cMaskBtn" class="btn" type="button">Maska bort truckdelar</button>
     </div>
     <p class="mute small">Bäst resultat: kalibrera med en person 3 m rakt fram. Det ställer in brännvidd och kamerahöjd automatiskt.</p>
   </div>

@@ -21,14 +21,11 @@ async function fetchModel(url, onProgress) {
   return buf;
 }
 
-// Modellvarianter. out = modellens klasser → grupp + tröskel.
-const YOLOE_OUT = [
-  { g: 'person', thr: 0.35 }, { g: 'truck', thr: 0.32 }, { g: 'truck', thr: 0.28 }, { g: 'pallet', thr: 0.35 },
-  { g: 'pallet', thr: 0.35 }, { g: 'load', thr: 0.30 }, { g: 'load', thr: 0.30 }, { g: 'person', thr: 0.30 }
-];
+// Modellvarianter. out = modellens klasser → grupp + tröskel. (Standard om models.json inte går att läsa.)
+const DOG_OUT = [{ g: 'person', thr: 0.30 }, { g: 'truck', thr: 0.30 }, { g: 'pallet', thr: 0.35 }, { g: 'load', thr: 0.40 }];
 const VARIANTS = {
-  fast:  { label: 'Snabb',    land: 'models/fast-land.onnx',  port: 'models/fast-port.onnx',  out: YOLOE_OUT },
-  exact: { label: 'Noggrann', land: 'models/exact-land.onnx', port: 'models/exact-port.onnx', out: YOLOE_OUT }
+  fast:  { label: 'Snabb',    land: 'models/dog-n-land.onnx',    port: 'models/dog-n-port.onnx',    out: DOG_OUT },
+  exact: { label: 'Noggrann', land: 'models/dog-n832-land.onnx', port: 'models/dog-n832-port.onnx', out: DOG_OUT, size: { land: { w: 832, h: 480 }, port: { w: 480, h: 832 } } }
 };
 // models/models.json kan byta modeller och klasser utan kodändring
 async function loadManifest() {
@@ -38,7 +35,9 @@ async function loadManifest() {
     for (const k of ['fast', 'exact']) {
       const v = m[k]; if (!v || typeof v.land !== 'string' || typeof v.port !== 'string' || !Array.isArray(v.out)) continue;
       const out = v.out.filter(o => o && GROUP[o.g] && Number.isFinite(o.thr)).map(o => ({ g: o.g, thr: o.thr }));
-      if (out.length) VARIANTS[k] = { label: String(v.label || VARIANTS[k].label), land: v.land, port: v.port, out, ver: String(m.version || '') };
+      const sz = v.size && Array.isArray(v.size.land) && Array.isArray(v.size.port) && [...v.size.land, ...v.size.port].every(n => Number.isInteger(n) && n >= 160 && n <= 1280 && n % 32 === 0)
+        ? { land: { w: v.size.land[0], h: v.size.land[1] }, port: { w: v.size.port[0], h: v.size.port[1] } } : null;
+      if (out.length) VARIANTS[k] = { label: String(v.label || VARIANTS[k].label), land: v.land, port: v.port, out, ver: String(m.version || ''), size: sz };
     }
   } catch (e) {}
 }
@@ -74,7 +73,7 @@ class Detector {
     if (this.loading[key]) return this.loading[key];
     const V = VARIANTS[this.variant];
     this.loading[key] = (async () => {
-      const ort = window.ort, Z = SIZE[kind];
+      const ort = window.ort, Z = (V.size || SIZE)[kind];
       const bytes = await fetchModel(V[kind] + (V.ver ? '?v=' + encodeURIComponent(V.ver) : ''), onProgress);
       const tries = this.ep ? [this.ep] : (navigator.gpu ? ['webgpu', 'wasm'] : ['wasm']);
       let lastErr = null;
@@ -103,7 +102,7 @@ class Detector {
       if (!key) return [];
       kind = key.split(':')[1];
     }
-    const V = VARIANTS[key.split(':')[0]], session = this.sessions[key], MW = SIZE[kind].w, MH = SIZE[kind].h, OUTS = V.out;
+    const V = VARIANTS[key.split(':')[0]], Z = (V.size || SIZE)[kind], session = this.sessions[key], MW = Z.w, MH = Z.h, OUTS = V.out;
     if (this.cv.width !== MW || this.cv.height !== MH) { this.cv.width = MW; this.cv.height = MH; }
     this.ctx.imageSmoothingEnabled = true; this.ctx.imageSmoothingQuality = 'high';
     if (!this.input || this.input.length !== 3 * MW * MH) this.input = new Float32Array(3 * MW * MH);

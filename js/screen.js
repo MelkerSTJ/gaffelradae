@@ -9,7 +9,7 @@ const S = {
   buf: [], cur: null, stale: true, view: store.get('view', 'split'), autoCam: false, clearAt: 0,
   sound: false, voice: false, z: 'clear', beepAt: 0, voiceAt: 0,
   zoom: { z: 1, hw: false, min: 1, max: 4 }, range: store.get('range', 15), fov: 1.1,
-  trails: new Map(), log: store.get('log', []), ev: null, peekT: 0, locT: 0, ai: 'fast', ep: '', fill: store.get('fill', 'contain'), noData: false
+  trails: new Map(), log: store.get('log', []), ev: null, peekT: 0, locT: 0, ai: 'fast', ep: '', fill: store.get('fill', 'contain'), noData: false, mask: null, demo: false
 };
 
 function newCode() { let c = ''; const a = new Uint32Array(4); crypto.getRandomValues(a); for (const n of a) c += GR.ALPH[n % GR.ALPH.length]; return c; }
@@ -93,7 +93,7 @@ function setLive(on) {
   S.live = on; clearTimeout(S.discT);
   $('pair').hidden = on;
   if (on) { S.lastData = performance.now(); pill($('sConn'), 'ok', 'Kamera live'); toast('Kameran är kopplad'); wake(); }
-  else { pill($('sConn'), 'wait', 'Väntar på kameran'); $('sVid').srcObject = null; S.buf = []; $('sFps').textContent = '– bilder/s'; $('sLag').textContent = 'Länk – ms'; S.lag = null; S.trails.clear(); }
+  else { pill($('sConn'), 'wait', 'Väntar på kameran'); S.demo = false; $('screen').classList.remove('isdemo'); $('sVid').srcObject = null; S.buf = []; $('sFps').textContent = '– bilder/s'; $('sLag').textContent = 'Länk – ms'; S.lag = null; S.trails.clear(); }
 }
 
 /* ---------- Data från mobilen ---------- */
@@ -103,6 +103,7 @@ function onData(msg) {
   if (msg.k === 'det' && Array.isArray(msg.tr) && msg.cam) {
     const c = msg.cam;
     const cam = { fn: num(c.fn) || 0.78, vw: num(c.vw) || 1280, vh: num(c.vh) || 720, h: num(c.h) || 0.5, pitch: num(c.pitch) || 0, has: !!c.has, zoom: num(c.zoom) || 1, hw: !!c.hw, corridor: num(c.corridor) || 1.8 };
+    if (!!c.demo !== S.demo) { S.demo = !!c.demo; $('screen').classList.toggle('isdemo', S.demo); }
     const tr = [];
     for (const t of msg.tr.slice(0, 40)) {
       if (!t || !GROUP[t.g] || !Array.isArray(t.b) || t.b.length !== 4) continue;
@@ -120,6 +121,8 @@ function onData(msg) {
   } else if (msg.k === 'ai' && typeof msg.v === 'string') {
     S.ai = msg.v === 'exact' ? 'exact' : 'fast'; S.ep = msg.ep === 'webgpu' ? 'webgpu' : 'wasm';
     $('sAi').textContent = 'AI ' + (S.ai === 'exact' ? 'noggrann' : 'snabb') + (S.ep === 'wasm' ? ' (cpu)' : ' (gpu)');
+  } else if (msg.k === 'mask' && typeof msg.m === 'string') {
+    S.mask = GR.Mask.dec(msg.m);
   } else if (msg.k === 'pong' && Number.isFinite(msg.t)) {
     const l = (performance.now() - msg.t) / 2;
     S.lag = S.lag == null ? l : S.lag * 0.7 + l * 0.3;
@@ -157,14 +160,27 @@ function loop() {
   const v = $('sVid');
   if (S.view === 'radar') {
     drawRadar($('sRadar'), fr, now, { big: true });
-    Render.drawScene($('sBox'), v, fr, { fit: 'contain', floor: false, pallet: false });
+    Render.drawScene($('sBox'), v, fr, { fit: 'contain', floor: false, pallet: false, mask: S.mask });
   } else {
-    Render.drawScene($('sBox'), v, fr, { fit: S.view === 'cam' ? S.fill : 'contain', floor: true, big: S.view === 'cam' });
-    if (S.view === 'cam') drawRadar($('sMini'), fr, now, { mini: true });
+    const M = Render.drawScene($('sBox'), v, fr, { fit: S.view === 'cam' ? S.fill : 'contain', floor: true, big: S.view === 'cam', mask: S.mask });
+    if (S.view === 'cam') { const wide = fitMini(M); drawRadar($('sMini'), fr, now, { mini: !wide }); }
     else drawRadar($('sRadar'), fr, now, {});
   }
   alarm(fr ? fr.al : { z: 'clear' }, fr, now);
   $('sNear').textContent = fr && fr.nearP != null ? '≈ ' + fmtM(fr.nearP) : '–';
+}
+
+// Stående film på liggande skärm: radarn fyller den tomma ytan bredvid bilden.
+function fitMini(M) {
+  const el = $('sMini'), box = $('sBox'), W = box.clientWidth, H = box.clientHeight;
+  const side = M && M.ox > W * 0.2 ? Math.floor(M.ox - 28) : 0;
+  const key = side ? side + 'x' + H : '';
+  if (key !== S.miniKey) {
+    S.miniKey = key;
+    if (side) { el.style.width = side + 'px'; el.style.height = Math.min(H - 28, Math.round(side * 1.1)) + 'px'; el.style.border = '0'; el.style.background = 'transparent'; }
+    else { el.style.width = el.style.height = el.style.border = el.style.background = ''; }
+  }
+  return !!side;
 }
 
 function alarm(al, fr, now) {

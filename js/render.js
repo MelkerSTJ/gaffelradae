@@ -30,6 +30,47 @@ function geoFromCam(cam) {
   return window.GR.Geo.makeGeo({ f, vw, vh, h: cam.h, pitch: cam.pitch, hasPitch: cam.has });
 }
 
+/* ---------- Mask: rutnät över bilden där AI:n ska strunta i allt (truckens egna delar) ---------- */
+const MN = 24;
+const Mask = {
+  N: MN,
+  empty: () => new Uint8Array(MN * MN),
+  enc(m) { let h = ''; for (let i = 0; i < m.length; i += 4) h += ((m[i] << 3) | (m[i + 1] << 2) | (m[i + 2] << 1) | m[i + 3]).toString(16); return h; },
+  dec(h) {
+    const m = new Uint8Array(MN * MN);
+    if (typeof h !== 'string' || h.length !== MN * MN / 4 || !/^[0-9a-f]+$/.test(h)) return m;
+    for (let i = 0; i < h.length; i++) { const v = parseInt(h[i], 16); m[i * 4] = v >> 3 & 1; m[i * 4 + 1] = v >> 2 & 1; m[i * 4 + 2] = v >> 1 & 1; m[i * 4 + 3] = v & 1; }
+    return m;
+  },
+  any: m => !!m && m.some(v => v),
+  // andel av rutan (normaliserade koordinater) som ligger i maskade celler
+  cover(m, x, y, w, h) {
+    if (!m) return 0; let hit = 0, n = 0;
+    for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) {
+      const px = x + w * (i + 0.5) / 6, py = y + h * (j + 0.5) / 6;
+      const c = Math.min(MN - 1, Math.max(0, Math.floor(px * MN))), r = Math.min(MN - 1, Math.max(0, Math.floor(py * MN)));
+      hit += m[r * MN + c]; n++;
+    }
+    return hit / n;
+  },
+  draw(g, M, m, edit) {
+    if (!m || (!edit && !Mask.any(m))) return;
+    if (!Mask.pat) {
+      const c = document.createElement('canvas'); c.width = c.height = 14; const x = c.getContext('2d');
+      x.strokeStyle = 'rgba(255,201,40,.55)'; x.lineWidth = 2; x.beginPath(); x.moveTo(-2, 16); x.lineTo(16, -2); x.stroke();
+      Mask.pat = g.createPattern(c, 'repeat');
+    }
+    const cw = M.dw / MN, ch = M.dh / MN;
+    g.save();
+    for (let r = 0; r < MN; r++) for (let c = 0; c < MN; c++) {
+      const x = M.ox + c * cw, y = M.oy + r * ch;
+      if (m[r * MN + c]) { g.fillStyle = edit ? 'rgba(5,7,10,.55)' : 'rgba(5,7,10,.38)'; g.fillRect(x, y, cw + 0.5, ch + 0.5); g.fillStyle = Mask.pat; g.fillRect(x, y, cw + 0.5, ch + 0.5); }
+      else if (edit) { g.strokeStyle = 'rgba(255,255,255,.08)'; g.lineWidth = 1; g.strokeRect(x, y, cw, ch); }
+    }
+    g.restore();
+  }
+};
+
 // fr = { cam, tr, al, pal }
 function drawScene(cv, video, fr, opt) {
   const { g, W, H } = fitCanvas(cv);
@@ -40,6 +81,7 @@ function drawScene(cv, video, fr, opt) {
   const M = viewMap(W, H, vw, vh, opt.fit, zd);
   // golvlinjer som en backkamera
   if (opt.floor && cam.has) { g.save(); g.beginPath(); g.rect(Math.max(M.ox, 0), Math.max(M.oy, 0), Math.min(M.dw, W), Math.min(M.dh, H)); g.clip(); drawFloor(g, M, cam); g.restore(); }
+  if (opt.mask) Mask.draw(g, M, opt.mask, opt.maskEdit);
   // rutor
   const tr = (fr.tr || []).slice().sort((a, b) => (a.g === 'person') - (b.g === 'person'));
   for (const t of tr) {
@@ -129,4 +171,5 @@ function drawPallet(g, M, pal, W, H, big) {
 }
 
 window.GR.Render = { fitCanvas, rr, viewMap, drawScene, geoFromCam };
+window.GR.Mask = Mask;
 })();
