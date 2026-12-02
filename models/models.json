@@ -1,9 +1,60 @@
 {
-  "version": "4.0-dog-n3",
-  "about": "YOLO26n tränad på handmärkta rutor ur Dogman-filmen + foton. Människoklassen är COCO:s, orörd. Klasser: 0 människa, 1 truck, 2 pall/pallstapel, 3 gods.",
-  "fast":  { "label": "Snabb",    "land": "models/dog-n-land.onnx",    "port": "models/dog-n-port.onnx",
-             "out": [{"g":"person","thr":0.30},{"g":"truck","thr":0.30},{"g":"pallet","thr":0.35},{"g":"load","thr":0.40}] },
-  "exact": { "label": "Noggrann", "land": "models/dog-n832-land.onnx", "port": "models/dog-n832-port.onnx",
-             "size": { "land": [832, 480], "port": [480, 832] },
-             "out": [{"g":"person","thr":0.30},{"g":"truck","thr":0.30},{"g":"pallet","thr":0.35},{"g":"load","thr":0.40}] }
+  "version": "4.1-dog-n4",
+  "about": "YOLO26n tränad på 40 handmärkta rutor ur Dogman-filmen + 13 foton (runda 2: fler truckar, 640 px). Människoklassen är COCO:s. Klasser: 0 människa, 1 truck, 2 pall/pallstapel, 3 gods.",
+  "fast": {
+    "label": "Snabb",
+    "land": "models/dog-n-land.onnx",
+    "port": "models/dog-n-port.onnx",
+    "out": [
+      {
+        "g": "person",
+        "thr": 0.3
+      },
+      {
+        "g": "truck",
+        "thr": 0.28
+      },
+      {
+        "g": "pallet",
+        "thr": 0.3
+      },
+      {
+        "g": "load",
+        "thr": 0.35
+      }
+    ]
+  },
+  "exact": {
+    "label": "Noggrann",
+    "land": "models/dog-n832-land.onnx",
+    "port": "models/dog-n832-port.onnx",
+    "size": {
+      "land": [
+        832,
+        480
+      ],
+      "port": [
+        480,
+        832
+      ]
+    },
+    "out": [
+      {
+        "g": "person",
+        "thr": 0.3
+      },
+      {
+        "g": "truck",
+        "thr": 0.28
+      },
+      {
+        "g": "pallet",
+        "thr": 0.3
+      },
+      {
+        "g": "load",
+        "thr": 0.35
+      }
+    ]
+  }
 }

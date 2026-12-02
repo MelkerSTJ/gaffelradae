@@ -16,11 +16,17 @@ function viewMap(W, H, vw, vh, fit, z) {
   const dw = vw * s, dh = vh * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
   return { s, dw, dh, ox, oy, X: nx => ox + nx * dw, Y: ny => oy + ny * dh };
 }
-function label(g, text, x, y, col, W, H, big) {
+function label(g, text, x, y, col, W, H, big, placed) {
   g.font = (big ? '700 22px' : '700 17px') + ' "Barlow Condensed","Arial Narrow",sans-serif';
   const tw = g.measureText(text).width + 16, th = big ? 30 : 25;
   let ly = y - th - 4; if (ly < 4) ly = y + 4; ly = Math.min(Math.max(ly, 4), H - th - 4);
   const lx = Math.min(Math.max(x, 4), W - tw - 4);
+  // flytta etiketten uppåt/nedåt om den krockar med en redan ritad
+  if (placed) {
+    const hit = yy => placed.some(r => lx < r.x + r.w && lx + tw > r.x && yy < r.y + r.h && yy + th > r.y);
+    for (let i = 1; i <= 4 && hit(ly); i++) { const up = ly - i * (th + 3), dn = ly + i * (th + 3); if (up >= 4 && !hit(up)) { ly = up; break; } if (dn <= H - th - 4 && !hit(dn)) { ly = dn; break; } }
+    placed.push({ x: lx, y: ly, w: tw, h: th });
+  }
   g.fillStyle = col; rr(g, lx, ly, tw, th, 6); g.fill();
   g.fillStyle = col === '#ff9f0a' || col === '#2fe0c8' || col === '#ffc928' ? '#111' : '#fff';
   g.fillText(text, lx + 8, ly + th - (big ? 8 : 7));
@@ -83,7 +89,7 @@ function drawScene(cv, video, fr, opt) {
   if (opt.floor && cam.has) { g.save(); g.beginPath(); g.rect(Math.max(M.ox, 0), Math.max(M.oy, 0), Math.min(M.dw, W), Math.min(M.dh, H)); g.clip(); drawFloor(g, M, cam); g.restore(); }
   if (opt.mask) Mask.draw(g, M, opt.mask, opt.maskEdit);
   // rutor
-  const tr = (fr.tr || []).slice().sort((a, b) => (a.g === 'person') - (b.g === 'person'));
+  const tr = (fr.tr || []).slice().sort((a, b) => (a.g === 'person') - (b.g === 'person')), placed = [];
   for (const t of tr) {
     const gp = GROUP[t.g] || GROUP.load, col = gp.col, p = t.g === 'person';
     const x = M.X(t.b[0]), y = M.Y(t.b[1]), w = t.b[2] * M.dw, h = t.b[3] * M.dh;
@@ -103,7 +109,7 @@ function drawScene(cv, video, fr, opt) {
     if (opt.labels !== false) {
       let txt = gp.sv + (t.d != null ? ' ' + fmtM(t.d) : '');
       if (t.ttc != null && t.ttc < 5) txt += ' · ' + fmtS(t.ttc);
-      label(g, txt, x, y, col, W, H, hot);
+      label(g, txt, x, y, col, W, H, hot, placed);
     }
   }
   if (opt.pallet !== false && fr.pal) drawPallet(g, M, fr.pal, W, H, opt.big);

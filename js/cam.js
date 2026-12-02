@@ -47,8 +47,9 @@ function startCam(code) {
     await oriP;
     goLive();
   });
-  $('cFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) startDemo(f); });
+  $('cFile').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; $('cSheet').hidden = true; if (f) startDemo(f); });
   $('cMaskBtn').addEventListener('click', () => { $('cSheet').hidden = true; maskMode(true); });
+  $('cDemoEnd').addEventListener('click', () => location.reload());
   $('cMaskDone').addEventListener('click', () => maskMode(false));
   $('cMaskClear').addEventListener('click', () => { C.mask = GR.Mask.empty(); saveMask(); });
   maskPad();

@@ -22,7 +22,7 @@ async function fetchModel(url, onProgress) {
 }
 
 // Modellvarianter. out = modellens klasser → grupp + tröskel. (Standard om models.json inte går att läsa.)
-const DOG_OUT = [{ g: 'person', thr: 0.30 }, { g: 'truck', thr: 0.30 }, { g: 'pallet', thr: 0.35 }, { g: 'load', thr: 0.40 }];
+const DOG_OUT = [{ g: 'person', thr: 0.30 }, { g: 'truck', thr: 0.28 }, { g: 'pallet', thr: 0.30 }, { g: 'load', thr: 0.35 }];
 const VARIANTS = {
   fast:  { label: 'Snabb',    land: 'models/dog-n-land.onnx',    port: 'models/dog-n-port.onnx',    out: DOG_OUT },
   exact: { label: 'Noggrann', land: 'models/dog-n832-land.onnx', port: 'models/dog-n832-port.onnx', out: DOG_OUT, size: { land: { w: 832, h: 480 }, port: { w: 480, h: 832 } } }

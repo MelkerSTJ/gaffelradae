@@ -48,7 +48,7 @@ Statisk sida utan byggsteg. `js/detector.js` innehåller modellen, golvgeometrin
 
 ## Begränsningar
 
-- AI:n är tränad på 33 handmärkta filmrutor och 13 foton. Det räcker för en demo men inte mer. Fler filmer, helst från gaffelhöjd, skulle göra den betydligt bättre.
+- AI:n är tränad på 40 handmärkta filmrutor och 13 foton. Det räcker för en demo men inte mer. Fler filmer, helst från gaffelhöjd, skulle göra den betydligt bättre.
 - Avstånden är uppskattningar. Golvavståndet förutsätter plant golv och känd kamerahöjd.
 - Det här är en demo och inget certifierat säkerhetssystem.
 

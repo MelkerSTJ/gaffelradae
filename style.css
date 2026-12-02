@@ -177,3 +177,4 @@ kbd{display:inline-block;min-width:1.5em;padding:0 5px;border-radius:5px;border:
 .cam.masking .cbar,.cam.masking .ctop{display:none}
 .sdemo{display:none;align-self:center;line-height:1.5;margin-left:6px;padding:2px 9px;border-radius:99px;background:#7a4cff;color:#fff;font:700 13px "Barlow Condensed",sans-serif;letter-spacing:.1em}
 .screen.isdemo .sdemo{display:inline-block}
+.cam .ondemo{display:none}.cam.demo .ondemo{display:inline-flex}.cam.demo .nodemo{display:none}
