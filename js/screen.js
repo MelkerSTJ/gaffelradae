@@ -9,7 +9,7 @@ const S = {
   buf: [], cur: null, stale: true, view: store.get('view', 'split'), autoCam: false, clearAt: 0,
   sound: false, voice: false, z: 'clear', beepAt: 0, voiceAt: 0,
   zoom: { z: 1, hw: false, min: 1, max: 4 }, range: store.get('range', 15), fov: 1.1,
-  trails: new Map(), log: store.get('log', []), ev: null, peekT: 0, locT: 0
+  trails: new Map(), log: store.get('log', []), ev: null, peekT: 0, locT: 0, ai: 'fast', ep: '', fill: store.get('fill', 'contain'), noData: false
 };
 
 function newCode() { let c = ''; const a = new Uint32Array(4); crypto.getRandomValues(a); for (const n of a) c += GR.ALPH[n % GR.ALPH.length]; return c; }
@@ -72,7 +72,8 @@ function openPeer() {
       if (S.call !== call) return;
       clearTimeout(S.discT);
       const drop = () => { if (S.call === call) { try { call.close(); } catch (x) {} S.call = null; setLive(false); } };
-      if (st === 'disconnected') S.discT = setTimeout(drop, 2500);
+      if (st === 'connected' || st === 'completed') { if (S.live) pill($('sConn'), 'ok', 'Kamera live'); }
+      else if (st === 'disconnected') { pill($('sConn'), 'wait', 'Återansluter…'); S.discT = setTimeout(drop, 15000); }
       else if (st === 'closed' || st === 'failed') drop();
     });
   });
@@ -89,10 +90,10 @@ function send(o) { const dc = S.dc; if (dc && dc.open) { try { dc.send(o); } cat
 function setDcButtons(on) { for (const id of ['sCal', 'sPal']) $(id).disabled = !on; }
 
 function setLive(on) {
-  S.live = on;
+  S.live = on; clearTimeout(S.discT);
   $('pair').hidden = on;
   if (on) { S.lastData = performance.now(); pill($('sConn'), 'ok', 'Kamera live'); toast('Kameran är kopplad'); wake(); }
-  else { pill($('sConn'), 'wait', 'Väntar på kameran'); $('sVid').srcObject = null; S.buf = []; $('sFps').textContent = 'AI – fps'; $('sLag').textContent = 'Länk – ms'; S.lag = null; S.trails.clear(); }
+  else { pill($('sConn'), 'wait', 'Väntar på kameran'); $('sVid').srcObject = null; S.buf = []; $('sFps').textContent = '– bilder/s'; $('sLag').textContent = 'Länk – ms'; S.lag = null; S.trails.clear(); }
 }
 
 /* ---------- Data från mobilen ---------- */
@@ -115,7 +116,10 @@ function onData(msg) {
     S.lastData = performance.now();
     S.buf.push({ at: S.lastData, cam, tr, al, pal, nearP: num(msg.nearP) });
     if (S.buf.length > 60) S.buf.shift();
-    if (Number.isFinite(msg.fps)) $('sFps').textContent = 'AI ' + Math.round(msg.fps) + ' fps' + (msg.ep === 'wasm' ? ' (cpu)' : '');
+    if (Number.isFinite(msg.fps)) $('sFps').textContent = Math.round(msg.fps) + ' bilder/s' + (Number.isFinite(msg.ms) ? ' · ' + Math.round(msg.ms) + ' ms' : '');
+  } else if (msg.k === 'ai' && typeof msg.v === 'string') {
+    S.ai = msg.v === 'exact' ? 'exact' : 'fast'; S.ep = msg.ep === 'webgpu' ? 'webgpu' : 'wasm';
+    $('sAi').textContent = 'AI ' + (S.ai === 'exact' ? 'noggrann' : 'snabb') + (S.ep === 'wasm' ? ' (cpu)' : ' (gpu)');
   } else if (msg.k === 'pong' && Number.isFinite(msg.t)) {
     const l = (performance.now() - msg.t) / 2;
     S.lag = S.lag == null ? l : S.lag * 0.7 + l * 0.3;
@@ -142,12 +146,8 @@ function onData(msg) {
 function loop() {
   requestAnimationFrame(loop);
   const now = performance.now();
-  if (S.live && now - S.lastData > 7000) {
-    const call = S.call; S.call = null;
-    try { if (call) call.close(); } catch (e) {}
-    setLive(false);
-    toast('Tappade kameran – väntar på att mobilen kopplar upp igen', 5000);
-  }
+  const noData = S.live && now - S.lastData > 3000;
+  if (noData !== S.noData) { S.noData = noData; if (noData) pill($('sConn'), 'wait', 'Video ok – väntar på AI-data'); else if (S.live) pill($('sConn'), 'ok', 'Kamera live'); }
   let f = null;
   for (let i = S.buf.length - 1; i >= 0; i--) if (S.buf[i].at <= now - DELAY) { f = S.buf[i]; break; }
   if (!f && S.buf.length) f = S.buf[0];
@@ -159,7 +159,7 @@ function loop() {
     drawRadar($('sRadar'), fr, now, { big: true });
     Render.drawScene($('sBox'), v, fr, { fit: 'contain', floor: false, pallet: false });
   } else {
-    Render.drawScene($('sBox'), v, fr, { fit: 'contain', floor: true, big: S.view === 'cam' });
+    Render.drawScene($('sBox'), v, fr, { fit: S.view === 'cam' ? S.fill : 'contain', floor: true, big: S.view === 'cam' });
     if (S.view === 'cam') drawRadar($('sMini'), fr, now, { mini: true });
     else drawRadar($('sRadar'), fr, now, {});
   }
@@ -341,6 +341,7 @@ function setView(v, init) {
   if (!['cam', 'radar', 'split'].includes(v)) v = 'split';
   S.view = v; if (!S.autoCam) store.set('view', v);
   $('screen').dataset.view = v;
+  $('sVid').style.objectFit = v === 'cam' ? S.fill : 'contain';
   for (const [id, name] of [['vCam', 'cam'], ['vRadar', 'radar'], ['vSplit', 'split']]) $(id).setAttribute('aria-pressed', String(name === v));
   if (!init) peek();
 }
@@ -382,6 +383,10 @@ function initControls() {
   $('sHelp').addEventListener('click', () => { $('sHelpBox').hidden = !$('sHelpBox').hidden; });
   $('sHelpClose').addEventListener('click', () => { $('sHelpBox').hidden = true; });
   $('sFull').addEventListener('click', fullscreen);
+  $('sAi').addEventListener('click', () => {
+    if (!S.dc) { toast('Ingen kamera kopplad'); return; }
+    const v = S.ai === 'exact' ? 'fast' : 'exact'; send({ k: 'ai', v }); toast('Byter till ' + (v === 'exact' ? 'noggrann' : 'snabb') + ' AI…', 2500);
+  });
   if (!document.documentElement.requestFullscreen) $('sFull').hidden = true;
   $('zIn').addEventListener('click', () => zoomBy(1.25));
   $('zOut').addEventListener('click', () => zoomBy(0.8));
@@ -405,6 +410,8 @@ function initControls() {
     else if (k === 'k' || k === 'K') $('sCal').click();
     else if (k === 'p' || k === 'P') $('sPal').click();
     else if (k === 'l' || k === 'L') $('sLog').click();
+    else if (k === 'c' || k === 'C') { S.fill = S.fill === 'cover' ? 'contain' : 'cover'; store.set('fill', S.fill); setView(S.view); toast(S.fill === 'cover' ? 'Bilden fyller skärmen' : 'Hela bilden visas', 1500); }
+    else if (k === 'a' || k === 'A') $('sAi').click();
     else if (k === 'r' || k === 'R') { S.range = RANGES[(RANGES.indexOf(S.range) + 1) % RANGES.length]; store.set('range', S.range); toast('Radarräckvidd ' + S.range + ' m', 1500); }
     else if (k === 'h' || k === 'H' || k === '?') $('sHelp').click();
     else if (k === 'Escape') { $('sHelpBox').hidden = true; $('sLogBox').hidden = true; }

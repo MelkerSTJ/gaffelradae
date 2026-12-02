@@ -10,7 +10,7 @@
 <title>Gaffelradar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet" crossorigin="anonymous">
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-mode="boot">
@@ -29,7 +29,8 @@
     </div>
     <div class="pills">
       <span class="pill" id="sConn"><i class="dot"></i><span>Väntar på kameran</span></span>
-      <span class="pill" id="sFps">AI – fps</span>
+      <span class="pill" id="sFps">– bilder/s</span>
+      <button class="pill pillbtn" id="sAi" type="button" title="Byt AI-läge (A)">AI –</button>
       <span class="pill" id="sLag">Länk – ms</span>
       <span class="pill" id="sZoom">Zoom 1,0×</span>
     </div>
@@ -89,6 +90,8 @@
       <dt><kbd>K</kbd></dt><dd>Kalibrera (person 3 m framför kameran)</dd>
       <dt><kbd>P</kbd></dt><dd>Spara gaffelmitt (stå rakt framför en pall)</dd>
       <dt><kbd>R</kbd></dt><dd>Radarns räckvidd 10 / 15 / 25 m</dd>
+      <dt><kbd>C</kbd></dt><dd>Kameravy: fyll skärmen / visa hela bilden</dd>
+      <dt><kbd>A</kbd></dt><dd>AI-läge: snabb / noggrann</dd>
       <dt><kbd>L</kbd></dt><dd>Nära-ögat-logg</dd>
     </dl>
   </div>

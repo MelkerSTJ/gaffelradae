@@ -1,8 +1,7 @@
 /* Gaffelradar v2 — AI-modell, geometri, spårning, larm */
 (() => {
 'use strict';
-const { LIB, OUT, GROUP, load, clamp } = window.GR;
-const NC = OUT.length;
+const { LIB, GROUP, load, clamp, store } = window.GR;
 
 /* ---------- Modell ---------- */
 async function fetchModel(url, onProgress) {
@@ -22,54 +21,91 @@ async function fetchModel(url, onProgress) {
   return buf;
 }
 
-const MODELS = {
-  land: { url: 'models/lager-land16.onnx', w: 640, h: 384 },
-  port: { url: 'models/lager-port16.onnx', w: 384, h: 640 }
+// Modellvarianter. out = modellens klasser → grupp + tröskel.
+const YOLOE_OUT = [
+  { g: 'person', thr: 0.35 }, { g: 'truck', thr: 0.32 }, { g: 'truck', thr: 0.28 }, { g: 'pallet', thr: 0.35 },
+  { g: 'pallet', thr: 0.35 }, { g: 'load', thr: 0.30 }, { g: 'load', thr: 0.30 }, { g: 'person', thr: 0.30 }
+];
+const VARIANTS = {
+  fast:  { label: 'Snabb',    land: 'models/fast-land.onnx',  port: 'models/fast-port.onnx',  out: YOLOE_OUT },
+  exact: { label: 'Noggrann', land: 'models/exact-land.onnx', port: 'models/exact-port.onnx', out: YOLOE_OUT }
 };
+// models/models.json kan byta modeller och klasser utan kodändring
+async function loadManifest() {
+  try {
+    const r = await fetch('models/models.json', { cache: 'no-store' }); if (!r.ok) return;
+    const m = await r.json();
+    for (const k of ['fast', 'exact']) {
+      const v = m[k]; if (!v || typeof v.land !== 'string' || typeof v.port !== 'string' || !Array.isArray(v.out)) continue;
+      const out = v.out.filter(o => o && GROUP[o.g] && Number.isFinite(o.thr)).map(o => ({ g: o.g, thr: o.thr }));
+      if (out.length) VARIANTS[k] = { label: String(v.label || VARIANTS[k].label), land: v.land, port: v.port, out, ver: String(m.version || '') };
+    }
+  } catch (e) {}
+}
+const SIZE = { land: { w: 640, h: 384 }, port: { w: 384, h: 640 } };
+
 class Detector {
-  constructor() {
+  constructor(variant) {
+    this.variant = VARIANTS[variant] ? variant : 'fast';
     this.sessions = {}; this.loading = {}; this.session = null; this.ep = ''; this.ms = 0; this.kind = '';
     this.cv = document.createElement('canvas'); this.ctx = this.cv.getContext('2d', { willReadFrequently: true });
-    this.ctx.imageSmoothingEnabled = true; this.ctx.imageSmoothingQuality = 'high';
     this.input = null;
   }
   async init(onProgress, kind) {
-    await load(LIB.ort, () => window.ort);
+    await Promise.all([load(LIB.ort, () => window.ort), loadManifest()]);
     const ort = window.ort;
     ort.env.wasm.wasmPaths = LIB.ortBase;
+    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)) : 1;
     ort.env.logLevel = 'error';
+    try { ort.env.webgpu.powerPreference = 'high-performance'; } catch (e) {}
     await this.loadModel(kind || (innerWidth > innerHeight ? 'land' : 'port'), onProgress);
     return this.ep;
   }
+  key(kind) { return this.variant + ':' + kind; }
+  async setVariant(v, onProgress) {
+    if (!VARIANTS[v] || v === this.variant) return;
+    const kind = this.kind || (innerWidth > innerHeight ? 'land' : 'port');
+    const prev = this.variant; this.variant = v;
+    try { await this.loadModel(kind, onProgress); } catch (e) { this.variant = prev; throw e; }
+  }
   loadModel(kind, onProgress) {
-    if (this.sessions[kind]) return Promise.resolve();
-    if (this.loading[kind]) return this.loading[kind];
-    this.loading[kind] = (async () => {
-      const ort = window.ort, M = MODELS[kind];
-      const bytes = await fetchModel(M.url, onProgress);
+    const key = this.key(kind);
+    if (this.sessions[key]) return Promise.resolve();
+    if (this.loading[key]) return this.loading[key];
+    const V = VARIANTS[this.variant];
+    this.loading[key] = (async () => {
+      const ort = window.ort, Z = SIZE[kind];
+      const bytes = await fetchModel(V[kind] + (V.ver ? '?v=' + encodeURIComponent(V.ver) : ''), onProgress);
       const tries = this.ep ? [this.ep] : (navigator.gpu ? ['webgpu', 'wasm'] : ['wasm']);
       let lastErr = null;
       for (const ep of tries) {
         try {
           const s = await ort.InferenceSession.create(bytes, { executionProviders: [ep], graphOptimizationLevel: 'all' });
-          await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', new Float32Array(3 * M.w * M.h), [1, 3, M.h, M.w]) });
-          this.sessions[kind] = s; this.ep = ep; if (!this.session) this.session = s;
+          const t = new ort.Tensor('float32', new Float32Array(3 * Z.w * Z.h), [1, 3, Z.h, Z.w]);
+          await s.run({ [s.inputNames[0]]: t }); await s.run({ [s.inputNames[0]]: t });
+          this.sessions[key] = s; this.ep = ep; if (!this.session) this.session = s;
           return;
         } catch (e) { lastErr = e; }
       }
-      this.loading[kind] = null;
+      this.loading[key] = null;
       throw lastErr || new Error('no backend');
     })();
-    return this.loading[kind];
+    return this.loading[key];
   }
   // src: video/canvas; crop i källpixlar. Returnerar rådetektioner i källpixlar.
   async detect(src, crop) {
     const { sx, sy, sw, sh } = crop;
     const want = sw >= sh ? 'land' : 'port';
-    let kind = want;
-    if (!this.sessions[want]) { this.loadModel(want).catch(() => {}); kind = Object.keys(this.sessions)[0]; if (!kind) return []; }
-    const M = MODELS[kind], session = this.sessions[kind], MW = M.w, MH = M.h;
-    if (this.cv.width !== MW || this.cv.height !== MH) { this.cv.width = MW; this.cv.height = MH; this.ctx.imageSmoothingEnabled = true; this.ctx.imageSmoothingQuality = 'high'; }
+    let kind = want, key = this.key(want);
+    if (!this.sessions[key]) {
+      this.loadModel(want).catch(() => {});
+      key = Object.keys(this.sessions).find(k => k.startsWith(this.variant + ':')) || Object.keys(this.sessions)[0];
+      if (!key) return [];
+      kind = key.split(':')[1];
+    }
+    const V = VARIANTS[key.split(':')[0]], session = this.sessions[key], MW = SIZE[kind].w, MH = SIZE[kind].h, OUTS = V.out;
+    if (this.cv.width !== MW || this.cv.height !== MH) { this.cv.width = MW; this.cv.height = MH; }
+    this.ctx.imageSmoothingEnabled = true; this.ctx.imageSmoothingQuality = 'high';
     if (!this.input || this.input.length !== 3 * MW * MH) this.input = new Float32Array(3 * MW * MH);
     this.kind = kind;
     // Fyll hela bilden (liten sträckning) när formatet nästan stämmer – grå kanter sänker träffsäkerheten.
@@ -85,14 +121,23 @@ class Detector {
     const ort = window.ort, t0 = performance.now();
     const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', inp, [1, 3, MH, MW]) });
     this.ms = this.ms ? this.ms * 0.8 + (performance.now() - t0) * 0.2 : performance.now() - t0;
-    const o = out[session.outputNames[0]], y = o.data, N = o.dims[2];
-    const cand = [];
-    for (let i = 0; i < N; i++) {
-      let best = -1, bs = 0;
-      for (let c = 0; c < NC; c++) { const v = y[(4 + c) * N + i]; if (v > bs) { bs = v; best = c; } }
-      if (best < 0 || bs < OUT[best].thr) continue;
-      const cx = y[i], cy = y[N + i], w = y[2 * N + i], h = y[3 * N + i];
-      cand.push({ o: best, s: bs, x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2 });
+    const o = out[session.outputNames[0]], y = o.data, cand = [];
+    if (o.dims.length === 3 && o.dims[2] === 6) {
+      // NMS-fri utgång: [x1, y1, x2, y2, poäng, klass]
+      for (let i = 0; i < o.dims[1]; i++) {
+        const q = i * 6, s = y[q + 4], c = Math.round(y[q + 5]);
+        if (!OUTS[c] || s < OUTS[c].thr) continue;
+        cand.push({ o: c, s, x1: y[q], y1: y[q + 1], x2: y[q + 2], y2: y[q + 3] });
+      }
+    } else {
+      const N = o.dims[2], NC = o.dims[1] - 4;
+      for (let i = 0; i < N; i++) {
+        let best = -1, bs = 0;
+        for (let c = 0; c < NC; c++) { const v = y[(4 + c) * N + i]; if (v > bs) { bs = v; best = c; } }
+        if (best < 0 || !OUTS[best] || bs < OUTS[best].thr) continue;
+        const cx = y[i], cy = y[N + i], w = y[2 * N + i], h = y[3 * N + i];
+        cand.push({ o: best, s: bs, x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2 });
+      }
     }
     cand.sort((a, b) => b.s - a.s);
     const keep = [];
@@ -109,7 +154,7 @@ class Detector {
     return keep.map(k => {
       const x1 = clamp((k.x1 - px) / rx, 0, sw) + sx, y1 = clamp((k.y1 - py) / ry, 0, sh) + sy;
       const x2 = clamp((k.x2 - px) / rx, 0, sw) + sx, y2 = clamp((k.y2 - py) / ry, 0, sh) + sy;
-      return { g: OUT[k.o].g, o: k.o, s: k.s, x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      return { g: OUTS[k.o].g, o: k.o, s: k.s, x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
     }).filter(d => d.w > 2 && d.h > 2);
   }
 }
@@ -254,6 +299,7 @@ function palletAssist(tracks, G, cfg) {
 }
 
 window.GR.Detector = Detector;
+window.GR.VARIANTS = VARIANTS;
 window.GR.Geo = { makeGeo, groundDist, lateral, project, measure };
 window.GR.Tracker = Tracker;
 window.GR.analyse = analyse;

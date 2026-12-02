@@ -1,4 +1,4 @@
-# Gaffelradar 2.0
+# Gaffelradar 3.0
 
 Mobilen på gaffeln blir en AI-kamera, och truckdatorn visar en radar.
 
@@ -23,6 +23,15 @@ Mobilen på gaffeln blir en AI-kamera, och truckdatorn visar en radar.
 | `P` | Spara gaffelmitt framför en pall |
 | `R` | Radarns räckvidd |
 | `L` | Logg |
+| `C` | Kameravy: fyll skärmen / hela bilden |
+| `A` | AI-läge: snabb / noggrann |
+
+## Prestanda och anslutning
+
+- Två AI-lägen. **Snabb** (YOLOE-26n, 5 MB) är standard. **Noggrann** (YOLOE-26s, 19 MB) byts med `A`. Modellerna och klasserna styrs av `models/models.json`.
+- WebGPU används när det finns. Annars körs AI:n på flera kärnor, eftersom `vercel.json` sätter COOP/COEP-huvuden.
+- Videon begränsas till 720p, 24 bilder/s och 1,6 Mbit/s. AI:n kör högst cirka 18 bilder/s för att spara värme.
+- Om datakanalen tystnar öppnas den igen utan att videon bryts. Korta wifi-avbrott, till exempel byte av accesspunkt, tolereras i 9–15 s innan kopplingen görs om.
 
 ## Användning
 

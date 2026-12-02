@@ -11,7 +11,8 @@ const C = window.GR._C = {
   zoom: { z: 1, hw: false, min: 1, max: 4 },
   cfg: { corridor: Number(store.get('corridor', 1.8)) || 1.8, forkX: store.get('forkX', 0), forkY: store.get('forkY', null) },
   stopAt: -1e9, warnAt: -1e9, stopInfo: null, warnInfo: null, beepAt: 0, lastZ: 'clear',
-  frames: 0, fpsAt: 0, fps: 0, calib: null, lastFrame: null,
+  frames: 0, fpsAt: 0, fps: 0, calib: null, lastFrame: null, lastRun: 0, ai: store.get('ai', 'fast'),
+  pongAt: 0, hbT: 0, iceT: 0, tuneT: 0, calmT: 0,
   bc: { worker: null, busy: false, at: 0, id: 0, last: '', lastAt: 0, cv: null }
 };
 
@@ -23,7 +24,7 @@ function startCam(code) {
   show('cam');
   C.code = code;
   $('cCode').textContent = code;
-  C.det = new GR.Detector();
+  C.det = new GR.Detector(C.ai);
   cState('Laddar AI-modellen…'); prog(0);
   C.detP = C.det.init(p => prog(p)).then(ep => { prog(null); cState('AI redo (' + (ep === 'webgpu' ? 'grafikkort' : 'processor') + ').'); return ep; });
   C.detP.catch(e => { prog(null); cState('Kunde inte starta AI-modellen – kolla nätet och ladda om sidan.', true); console.error(e); });
@@ -67,6 +68,8 @@ function startCam(code) {
     C.zoom = { z: 1, hw: false, min: 1, max: 4 };
     if (C.call && !swapTrack()) dial();
   });
+  const calm = () => { const c = $('cam'); c.classList.remove('calm'); clearTimeout(C.calmT); C.calmT = setTimeout(() => c.classList.add('calm'), 6000); };
+  $('cam').addEventListener('pointerdown', calm); calm();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !C.stream) return;
     wake();
@@ -149,6 +152,7 @@ function connectScreen() {
     retry();
   });
   peer.on('disconnected', () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch (x) {} }, 1500); });
+  window.addEventListener('online', () => { setTimeout(() => { const pc = C.call && C.call.peerConnection; if (!pc || /failed|disconnected|closed/.test(pc.iceConnectionState)) dial(); }, 1500); });
 }
 function retry() {
   clearTimeout(C.retryT);
@@ -161,23 +165,66 @@ function dial() {
   if (!C.peer || !C.peer.open || !C.stream) return;
   const id = GR.PREFIX + C.code;
   try { if (C.call) C.call.close(); } catch (e) {}
-  try { if (C.dc) C.dc.close(); } catch (e) {}
   const call = C.call = C.peer.call(id, C.stream);
   if (!call) { retry(); return; }
-  call.on('close', () => { if (C.call === call) { pill($('cConn'), 'wait', 'Skärmen kopplade ner – försöker igen'); retry(); } });
+  call.on('close', () => { if (C.call === call) { C.call = null; pill($('cConn'), 'wait', 'Skärmen kopplade ner – försöker igen'); setTimeout(() => { if (!C.call) dial(); }, 1500); } });
   call.on('error', () => {});
-  watchIce(call, msg => { pill($('cConn'), 'err', 'Videon når inte fram'); toast(msg, 6000); });
-  const dc = C.dc = C.peer.connect(id, { reliable: false, serialization: 'json' });
-  dc.on('open', () => { clearTimeout(C.retryT); pill($('cConn'), 'ok', 'Live till skärmen'); send({ k: 'zoom', z: C.zoom.z, hw: C.zoom.hw, min: C.zoom.min, max: C.zoom.max }); });
+  watchIce(call, null, st => {
+    if (C.call !== call) return;
+    clearTimeout(C.iceT);
+    if (st === 'connected' || st === 'completed') { pill($('cConn'), 'ok', 'Live till skärmen'); tuneSender(); }
+    else if (st === 'disconnected') { pill($('cConn'), 'wait', 'Tappar nätet – håller kvar…'); C.iceT = setTimeout(() => { if (C.call === call && /disconnected|failed/.test(call.peerConnection.iceConnectionState)) dial(); }, 9000); }
+    else if (st === 'failed') { pill($('cConn'), 'err', 'Kopplingen bröts – kopplar om'); setTimeout(() => { if (C.call === call) dial(); }, 800); }
+  });
+  openData();
+  clearTimeout(C.tuneT); C.tuneT = setTimeout(tuneSender, 1500);
+}
+// Datakanalen kan öppnas om utan att videon bryts.
+function openData() {
+  if (!C.peer || !C.peer.open) return;
+  try { if (C.dc) C.dc.close(); } catch (e) {}
+  const dc = C.dc = C.peer.connect(GR.PREFIX + C.code, { reliable: false, serialization: 'json' });
+  dc.on('open', () => {
+    C.pongAt = performance.now(); clearTimeout(C.retryT);
+    pill($('cConn'), 'ok', 'Live till skärmen');
+    send({ k: 'zoom', z: C.zoom.z, hw: C.zoom.hw, min: C.zoom.min, max: C.zoom.max });
+    send({ k: 'ai', v: C.det.variant, ep: C.det.ep });
+  });
   dc.on('data', msg => {
     if (!msg || typeof msg !== 'object') return;
+    C.pongAt = performance.now();
     if (msg.k === 'ping' && Number.isFinite(msg.t)) send({ k: 'pong', t: msg.t });
     else if (msg.k === 'cal-start') startCal();
     else if (msg.k === 'pal-zero') zeroPallet();
     else if (msg.k === 'zoom' && Number.isFinite(msg.z)) setZoom(msg.z);
+    else if (msg.k === 'ai' && typeof msg.v === 'string') switchAI(msg.v);
   });
   dc.on('close', () => { if (C.dc === dc) C.dc = null; });
   dc.on('error', () => {});
+  if (!C.hbT) C.hbT = setInterval(() => {
+    // tyst datakanal i 6 s men videon lever → öppna bara datakanalen igen
+    if (C.call && performance.now() - C.pongAt > 6000) { C.pongAt = performance.now(); openData(); }
+  }, 2000);
+}
+// Begränsa videon: 720p, 24 bilder/s, ~1,6 Mbit/s – mindre lagg och stockning på wifi.
+function tuneSender() {
+  const pc = C.call && C.call.peerConnection; if (!pc) return;
+  const snd = pc.getSenders().find(x => x.track && x.track.kind === 'video'); if (!snd) return;
+  try { snd.track.contentHint = 'motion'; } catch (e) {}
+  try {
+    const p = snd.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+    const st = snd.track.getSettings ? snd.track.getSettings() : {}, long = Math.max(st.width || 1280, st.height || 720);
+    p.encodings[0].maxBitrate = 1600000; p.encodings[0].maxFramerate = 24;
+    p.encodings[0].scaleResolutionDownBy = long > 1280 ? long / 1280 : 1;
+    try { p.degradationPreference = 'maintain-framerate'; } catch (e) {}
+    snd.setParameters(p).catch(() => {});
+  } catch (e) {}
+}
+async function switchAI(v) {
+  if (!GR.VARIANTS[v] || !C.det) return;
+  send({ k: 'cal', msg: 'Byter AI till ' + GR.VARIANTS[v].label.toLowerCase() + '…' });
+  try { await C.det.setVariant(v); C.ai = v; store.set('ai', v); send({ k: 'ai', v, ep: C.det.ep }); send({ k: 'cal', msg: 'AI: ' + GR.VARIANTS[v].label }); }
+  catch (e) { send({ k: 'cal', msg: 'Kunde inte byta AI-läge.' }); }
 }
 
 /* ---------- Huvudloop ---------- */
@@ -186,6 +233,9 @@ async function loop() {
   requestAnimationFrame(loop);
   const v = $('cVid');
   if (C.busy || !C.det || !C.det.session || v.readyState < 2 || !v.videoWidth) return;
+  const t = performance.now();
+  if (t - C.lastRun < 55) return;            // max ~18 bilder/s – sparar värme och lämnar plats åt videon
+  C.lastRun = t;
   C.busy = true;
   try { await step(v); } catch (e) { console.error(e); }
   C.busy = false;
@@ -319,14 +369,14 @@ function startBarcodes() {
     C.bc.cv = document.createElement('canvas');
     C.bc.worker.onmessage = e => { C.bc.busy = false; if (e.data && e.data.ok) onCodes(e.data.res); };
     C.bc.worker.onerror = () => { C.bc.busy = false; };
-    setInterval(scanTick, 450);
+    setInterval(scanTick, 700);
   } catch (e) { C.bc.worker = null; }
 }
 function scanTick() {
   const v = $('cVid');
   if (!C.run || C.bc.busy || !C.bc.worker || v.readyState < 2 || !v.videoWidth) return;
   const vw = v.videoWidth, vh = v.videoHeight, zd = C.zoom.hw ? 1 : C.zoom.z;
-  const sw = Math.round(vw * 0.7 / zd), sh = Math.round(vh * 0.7 / zd), sc = Math.min(1, 1400 / Math.max(sw, sh));
+  const sw = Math.round(vw * 0.6 / zd), sh = Math.round(vh * 0.6 / zd), sc = Math.min(1, 1280 / Math.max(sw, sh));
   const w = Math.round(sw * sc), h = Math.round(sh * sc), cv = C.bc.cv;
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   const g = cv.getContext('2d', { willReadFrequently: true });

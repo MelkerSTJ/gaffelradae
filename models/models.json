@@ -1,0 +1,7 @@
+{
+  "version": "3.0-yoloe",
+  "fast":  { "label": "Snabb",    "land": "models/fast-land.onnx",  "port": "models/fast-port.onnx",
+             "out": [{"g":"person","thr":0.35},{"g":"truck","thr":0.32},{"g":"truck","thr":0.28},{"g":"pallet","thr":0.35},{"g":"pallet","thr":0.35},{"g":"load","thr":0.30},{"g":"load","thr":0.30},{"g":"person","thr":0.30}] },
+  "exact": { "label": "Noggrann", "land": "models/exact-land.onnx", "port": "models/exact-port.onnx",
+             "out": [{"g":"person","thr":0.35},{"g":"truck","thr":0.32},{"g":"truck","thr":0.28},{"g":"pallet","thr":0.35},{"g":"pallet","thr":0.35},{"g":"load","thr":0.30},{"g":"load","thr":0.30},{"g":"person","thr":0.30}] }
+}

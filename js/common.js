@@ -4,23 +4,14 @@
 const Q = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
 
+const abs = p => new URL(p, location.href).href;
 const LIB = {
-  peer: 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js',
-  qr: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',
-  ort: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.webgpu.min.js',
-  ortBase: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/'
+  peer: 'lib/peerjs.min.js',
+  qr: 'lib/qrcode.js',
+  ort: 'lib/ort/ort.webgpu.min.js',
+  ortBase: abs('lib/ort/')
 };
 
-// Modellens 7 utgångar → 4 grupper. Trösklar per utgång.
-const OUT = [
-  { g: 'person', thr: 0.35 },  // person (text)
-  { g: 'truck',  thr: 0.32 },  // skjutstativtruck (Dogman-exempel)
-  { g: 'truck',  thr: 0.28 },  // ledstaplare / plocktruck (Dogman-exempel)
-  { g: 'pallet', thr: 0.35 },  // tom pall
-  { g: 'pallet', thr: 0.35 },  // stapel pallar
-  { g: 'load',   thr: 0.30 },  // plastad pall
-  { g: 'load',   thr: 0.30 }   // pall med kartonger
-];
 // H = typisk höjd (m), W = typisk bredd framifrån (m), err = relativ osäkerhet för storleksbaserat avstånd
 const GROUP = {
   person: { sv: 'Människa', svp: 'människor', col: '#ff3b30', H: 1.75, W: 0.5,  err: 0.12 },
@@ -128,6 +119,6 @@ const Voice = {
 };
 const numSv = n => ['noll', 'en', 'två', 'tre', 'fyra', 'fem', 'sex', 'sju', 'åtta', 'nio', 'tio'][n] || String(n);
 
-window.GR = { Q, $, LIB, OUT, GROUP, store, fmtM, fmtS, clamp, load, PH, EXTRA, peerOpts, errText, pill, toast, show, wake, watchIce, Snd, Voice, numSv,
+window.GR = { Q, $, LIB, GROUP, store, fmtM, fmtS, clamp, load, PH, EXTRA, peerOpts, errText, pill, toast, show, wake, watchIce, Snd, Voice, numSv,
   PREFIX: 'gaffelradar-v2-', ALPH: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' };
 })();
