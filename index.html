@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06080b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Gaffelradar – mobilen på gaffeln blir en AI-kamera som ser människor och föremål, live på truckens skärm.">
+<title>Gaffelradar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="boot">
+
+<!-- Skärmläge: truckdatorn -->
+<section id="screen" class="screen" hidden>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 26a13 13 0 0 1 26 0" fill="none" stroke="#ffc928" stroke-width="2.5"/><path d="M9 26a7 7 0 0 1 14 0" fill="none" stroke="#ffc928" stroke-width="2.5" opacity=".6"/><path d="M16 26 24 13" stroke="#ff3b30" stroke-width="2.5" stroke-linecap="round"/><circle cx="21" cy="17" r="2.2" fill="#ff3b30"/></svg>
+      <b>Gaffelradar</b>
+    </div>
+    <div class="pills">
+      <span class="pill" id="sConn"><i class="dot"></i><span>Väntar på kameran</span></span>
+      <span class="pill" id="sFps">AI – fps</span>
+      <span class="pill" id="sLag">Länk – ms</span>
+    </div>
+    <div class="topbtns">
+      <button id="sSound" class="btn" type="button" aria-pressed="false">Ljud av</button>
+      <button id="sCal" class="btn" type="button" disabled>Kalibrera</button>
+      <button id="sFull" class="btn" type="button">Helskärm</button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="view" id="view">
+      <video id="sVid" autoplay playsinline muted></video>
+      <canvas id="sBox"></canvas>
+      <div id="sAlert" class="alert" hidden><b id="sAlertT">STOPP</b><span id="sAlertS"></span></div>
+      <div id="pair" class="pair">
+        <div class="qr" id="qr" aria-label="QR-kod till kameraläget"></div>
+        <div class="pairtxt">
+          <p class="kick">Koppla kameran</p>
+          <h1>Scanna med mobilen</h1>
+          <p>Eller öppna <b id="pairUrl" class="url"></b> i mobilens webbläsare.</p>
+          <p class="code">Kod <b id="pairCode">····</b></p>
+          <p class="mute" id="pairState">Ansluter till kopplingstjänsten…</p>
+          <p class="mute small"><a id="joinLink" href="?join">Är det här mobilen? Ange kod istället</a></p>
+        </div>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="near" id="near"><span class="lbl">Närmaste människa</span><b id="sNear">–</b></div>
+      <div class="radarbox"><canvas id="sRadar"></canvas></div>
+      <ul class="legend"><li><i class="lp"></i>Människa</li><li><i class="lt"></i>Föremål</li><li class="mute">Avstånd är uppskattningar</li></ul>
+      <ol id="sList" class="list"></ol>
+    </aside>
+  </main>
+</section>
+
+<!-- Kameraläge: mobilen på gaffeln -->
+<section id="cam" class="cam" hidden>
+  <video id="cVid" autoplay playsinline muted></video>
+  <canvas id="cBox"></canvas>
+  <div class="ctop">
+    <span class="pill" id="cConn"><i class="dot"></i><span>Inte kopplad</span></span>
+    <span class="pill" id="cFps">AI – fps</span>
+  </div>
+  <div class="cbar">
+    <div class="cmsg"><b id="cMsg">Fritt fram</b><span id="cSub">Startar…</span></div>
+    <div class="cbtns">
+      <button id="cCal" class="btn" type="button">Kalibrera</button>
+      <button id="cSound" class="btn" type="button" aria-pressed="true">Ljud på</button>
+      <button id="cFlip" class="btn" type="button">Vänd kamera</button>
+    </div>
+  </div>
+  <div id="cStart" class="cstart">
+    <p class="kick">Kameraläge · kod <b id="cCode"></b></p>
+    <h1>Gaffelradar</h1>
+    <p>Mobilen blir kameran på gaffeln. Den letar efter människor och föremål och skickar bilden live till skärmen.</p>
+    <button id="cGo" class="go" type="button">Starta kameran</button>
+    <p class="mute" id="cState">AI-modellen laddas…</p>
+    <p class="mute small">Allt räknas ut i telefonen. Videon går direkt till skärmen och sparas ingenstans.</p>
+  </div>
+</section>
+
+<!-- Mobil utan kod -->
+<section id="join" class="join" hidden>
+  <p class="kick">Kameraläge</p>
+  <h1>Ange koden från skärmen</h1>
+  <form id="jForm" autocomplete="off">
+    <label class="sr" for="jCode">Kod</label>
+    <input id="jCode" maxlength="4" autocapitalize="characters" spellcheck="false" placeholder="K7P2">
+    <button class="go" type="submit">Koppla</button>
+  </form>
+  <p class="mute" id="jErr"></p>
+  <p class="mute small"><a href="./">Tillbaka till skärmläget</a></p>
+</section>
+
+<div id="cal" class="calbox" hidden><p id="calT"></p><b id="calN"></b></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
